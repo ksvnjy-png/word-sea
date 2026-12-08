@@ -104,6 +104,28 @@ h2.sec{font-size:22px;margin:28px 4px 10px;font-weight:400}
 .chip{border:0;background:#fff;border-radius:999px;padding:9px 14px;font-size:15px;cursor:pointer;box-shadow:inset 0 0 0 2px var(--line);white-space:nowrap}
 .steps{display:flex;gap:6px;margin-bottom:16px}
 .step{flex:1;min-width:0;text-align:center;padding:9px 2px;border-radius:14px;background:#fff;color:var(--sub);font-size:15px;border:2px solid var(--line);cursor:pointer;white-space:nowrap}
+.word-nav{max-width:900px;margin:0 auto 16px;display:grid;gap:8px}
+.word-nav .steps{margin:0;min-width:0}
+.word-nav h2{font-size:15px;margin:0 0 4px;color:var(--sub)}
+.word-nav-learning,.word-nav-tests{display:grid;gap:8px;min-width:0}
+.word-nav-learning [data-to=difficult]{flex:1.5}
+@media (min-width:720px){
+  .word-nav{grid-template-columns:minmax(260px, 1fr) minmax(0, 2fr);gap:16px;align-items:center}
+  .word-nav-test{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:center;gap:10px}
+  .word-nav-test h2{margin:0}
+}
+.review-card{position:relative;display:grid}
+.review-card .wcard{padding-top:45px}
+.review-play-count{font-size:12px;line-height:1.3;background:var(--aqua);color:var(--teal-d);border-radius:999px;padding:2px 7px}
+.word-marks{position:absolute;right:4px;top:2px;display:flex;gap:12px}
+.word-mark{min-width:48px;min-height:44px;padding:0 4px;border:0;border-radius:12px;background:transparent;color:var(--sub);font-size:13px;cursor:pointer;white-space:nowrap}
+.difficulty-section{margin-bottom:20px}
+.difficulty-section h2{font-size:18px;margin:0 0 10px}
+.difficulty-section .empty{margin:0;font-size:14px;color:var(--sub)}
+.word-mark[aria-pressed=true]{background:var(--aqua);color:var(--teal-d)}
+.dad-card{display:grid;align-content:start;text-align:center;gap:8px;padding:12px}
+.dad-card .word-prompt{font-size:clamp(17px, 4.5vw, 21px);padding-inline:8px;white-space:normal;overflow-wrap:anywhere}
+.dad-card .meaning{margin:0;overflow-wrap:anywhere}
 .step.on{background:var(--teal);color:#fff;border-color:var(--teal)}
 .step.done:not(.on){color:var(--ok);border-color:#bfe8cf;background:var(--ok-bg)}
 
@@ -1001,11 +1023,19 @@ function undoMiss(t, idx){
   if (--S.miss[t][idx] <= 0) delete S.miss[t][idx];
 }
 function missCount(){ const m = S.miss || {}; return ['t1','t2','t3'].reduce((s, k) => s + Object.keys(m[k] || {}).length, 0); }
+const wordKey = w => JSON.stringify([w.word, w.meaning]);
+function newDadWords(){
+  const order = shuffle(range(S.unit.words.length));
+  if (order.length > 1 && order.every((i, pos) => i === pos)) order.push(order.shift());
+  return {order, revealed:{}, misses:{}};
+}
 function saveProgress(){
   if (!S.unit || S.unit.news) return;
   const n = S.unit.words.length;
   const t3 = S.t3 ? Object.assign({}, S.t3, {flash:null, selL:null, selR:null}) : null;
   LS.set(progKey(S.unit.id), {n, t1:S.t1, t2:S.t2, t3, stats:S.stats, done:S.done, rc:S.rc, miss:S.miss, missOld:S.missOld || {},
+    difficult:S.difficult, dad:{signature:S.wordSignature, words:S.dadWords,
+      match:S.dadMatch && {...S.dadMatch, flash:null, selL:null, selR:null}},
     listen: S.listen ? {i:S.listen.i, k:0, playing:false, finished:S.listen.finished} : null});
   if (allDone()){
     const d = LS.get('sw_done', {});
@@ -1021,6 +1051,11 @@ function startUnit(u, fresh){
   S.t1 = S.t2 = S.t3 = null; S.miss = {t1:{}, t2:{}, t3:{}}; S.missOld = {};
   const pr = LS.get(progKey(u.id), null);
   const same = pr && pr.n === S.unit.words.length;
+  S.wordSignature = JSON.stringify(S.unit.words.map(wordKey));
+  S.difficult = pr?.difficult || {};
+  const dad = pr?.dad?.signature === S.wordSignature ? pr.dad : {};
+  S.dadWords = dad.words || null;
+  S.dadMatch = dad.match || null;
   // 다 끝낸 단원을 다시 열거나 '다시 하기'를 눌러도 지난번 오답은 남겨 둔다.
   // 그 테스트를 새로 시작할 때(initT1/2/3) 그 테스트의 오답만 새로 모은다.
   const keepOld = () => {
@@ -1048,6 +1083,8 @@ function go(screen){
   if (screen === 't1' && !S.t1) initT1();
   if (screen === 't2'){ if (!S.t2) initT2(); else if (S.t2.active != null && !S.t2.result && !S.t2.phase) setTimeout(() => t2Ask(S.t2), 500); }
   if (screen === 't3' && !S.t3) initT3();
+  if (screen === 'dadWords' && !S.dadWords) S.dadWords = newDadWords();
+  if (screen === 'dadMatch' && !S.dadMatch) S.dadMatch = newMatch();
   if (screen === 'listen' && S.listen && S.listen.finished) S.listen = {i:0, k:0, playing:false, finished:false};
   S.screen = screen; render(); window.scrollTo(0, 0);
 }
@@ -1237,9 +1274,11 @@ function t2Answer(ok){
 }
 
 /* ---------- test 3 ---------- */
-function initT3(){ freshMiss('t3'); S.t3 ={right:shuffle(range(S.unit.words.length)), matched:{}, selL:null, selR:null, flash:null}; S.stats.t3 = 0; }
+function newMatch(){ return {right:shuffle(range(S.unit.words.length)), matched:{}, selL:null, selR:null, flash:null, misses:{}, wrong:0}; }
+function initT3(){ freshMiss('t3'); S.t3 = newMatch(); S.stats.t3 = 0; }
 function t3Pick(side, i){
-  const T = S.t3;
+  const withDad = S.screen === 'dadMatch', T = withDad ? S.dadMatch : S.t3;
+  const unit = S.unit;
   if (T.matched[i] && ((side === 'l') || (side === 'r'))) return;
   if (T.flash) return;
   if (side === 'l') T.selL = (T.selL === i ? null : i); else T.selR = (T.selR === i ? null : i);
@@ -1249,13 +1288,25 @@ function t3Pick(side, i){
       speak(S.unit.words[T.selL].word, 1);
       T.selL = T.selR = null;
       if (Object.keys(T.matched).length === S.unit.words.length){
-        setTimeout(() => { finishTest('t3'); render(); window.scrollTo(0, 0); }, 800);
+        if (withDad) T.done = true;
+        else setTimeout(() => {
+          if (S.unit !== unit || S.t3 !== T) return;
+          finishTest('t3'); render();
+          if (S.screen === 't3') window.scrollTo(0, 0);
+        }, 800);
         render(); return;
       }
     } else {
-      S.stats.t3++; beep(false); react(false, 1000); addMiss('t3', T.selL);
+      beep(false); react(false, 1000);
+      if (withDad){
+        T.wrong++;
+        T.misses[T.selL] = (T.misses[T.selL] || 0) + 1;
+      } else {
+        S.stats.t3++;
+        addMiss('t3', T.selL);
+      }
       T.flash = {l:T.selL, r:T.selR}; render();
-      setTimeout(() => { T.flash = null; T.selL = T.selR = null; render(); }, 650); return;
+      setTimeout(() => { T.flash = null; T.selL = T.selR = null; if (S.unit === unit && S.screen === (withDad ? 'dadMatch' : 't3')) render(); }, 650); return;
     }
   }
   render();
@@ -1279,6 +1330,21 @@ function unitStatus(u){
   if (!doneAt && !TS.some(k => d[k]) && !(pr && (pr.t1 || pr.t2 || pr.t3))) return '';
   return `<div class="ustat">${doneAt ? `<span class="gold">🏅 학습 완료 · ${fmtDate(doneAt)}</span>` : ''}${doneAt && !TS.some(k => d[k]) ? '' : TS.map(k => chip(k, TNAME[k].replace(' ', ''))).join('')}</div>`;
 }
+const EXAMPLE_UNIT_ID = 'sample-word-practice';
+async function openExampleUnit(){
+  let unit = S.units.find(u => u.id === EXAMPLE_UNIT_ID);
+  if (!unit){
+    const pairs = [
+      ['apple', '사과'], ['pencil', '연필'], ['window', '창문'], ['rabbit', '토끼'],
+      ['garden', '정원'], ['cloud', '구름'], ['umbrella', '우산'], ['butterfly', '나비']
+    ];
+    unit = {id:EXAMPLE_UNIT_ID, name:'예시 과제 · 영어 단어 8개', cat:'', createdAt:Date.now(),
+      words:pairs.map(([word, meaning], i) => ({no:i + 1, word, meaning}))};
+    await persistUnit(unit);
+  }
+  startUnit(unit);
+}
+
 function viewHome(){
   let list;
   const NEWS = S.kind === 'news';
@@ -1318,6 +1384,7 @@ function viewHome(){
     <div class="hero">${heroScene()}<div><span class="nick">동글빵 서희</span></div><h1>서희의 영어 바다</h1><p>인디고 차일드 단어 외우기 · 영어 뉴스 읽기</p></div>
     <button class="btn big coral full" data-act="new">${NEWS ? '📰 새 뉴스 기사 올리기' : '📷 새 단어 사진 올리기'}</button>
     <button class="btn ghost full" data-act="clip-import" style="margin-top:10px">📥 복사한 ${NEWS ? '기사' : '단어'} 가져오기</button>
+    ${NEWS ? '' : '<button class="btn ghost full" data-act="open-example" style="margin-top:10px">🧪 예시 단어로 연습하기</button>'}
     </div><div class="home-right">
     ${kinds}
     <h2 class="sec" style="margin-top:4px">${NEWS ? '저장된 뉴스 기사' : '저장된 단원'}</h2>
@@ -1405,13 +1472,28 @@ function viewUpload(){
 
 function shell(inner){
   const mc = missCount();
-  const steps = [['listen','듣기'],['review','복습']].concat(testsOf(S.unit).map(k => [k, TNAME[k].replace(' ', '')]), [['miss', mc ? `오답 ${mc}` : '오답']]);
+  const dadMiss = Object.keys(S.dadWords?.misses || {}).length + Object.keys(S.dadMatch?.misses || {}).length;
+  const steps = tabs => `<div class="steps">${tabs.map(([to, label, done]) => `<button class="step ${S.screen === to ? 'on' : ''} ${done ? 'done' : ''}" data-act="go" data-to="${to}">${done ? '✓' : ''}${label}</button>`).join('')}</div>`;
   return `<div class="top">
       <button class="icon-btn" data-act="home" aria-label="처음으로">🏠</button>
       <div class="top-title en">${S.unit.cat ? catBadge(S.unit.cat) + ' ' : ''}${esc(S.unit.name)}</div>
       <button class="chip" data-act="speed">🐢 ${speedLabel()}</button>
     </div>
-    <div class="steps">${steps.map(s => `<button class="step ${S.screen === s[0] ? 'on' : ''} ${S.done[s[0]] ? 'done' : ''}" data-act="go" data-to="${s[0]}">${S.done[s[0]] ? '✓' : ''}${s[1]}</button>`).join('')}</div>
+    <nav class="word-nav" aria-label="단어 과제">
+      <div class="word-nav-learning">
+        ${steps([['listen','듣기',S.done.listen],['review','복습',S.done.review],['difficult','잘 모르는 단어']])}
+      </div>
+      <div class="word-nav-tests">
+        <div class="word-nav-test">
+          <h2>VER. 스스로</h2>
+          ${steps([...testsOf(S.unit).map(k => [k,TNAME[k].replace(' ', ''),S.done[k]]),['miss',mc ? `오답 ${mc}` : '오답']])}
+        </div>
+        <div class="word-nav-test">
+          <h2>VER2. 아빠랑</h2>
+          ${steps([['dadWords','테스트1'],['dadMatch','테스트2',S.dadMatch?.done],['dadMiss',dadMiss ? `오답 ${dadMiss}` : '오답']])}
+        </div>
+      </div>
+    </nav>
     ${inner}`;
 }
 
@@ -1444,12 +1526,42 @@ function viewListen(){
   return shell(`<div class="split"><div class="split-a">${card}</div><div class="split-b">${list}</div></div>`);
 }
 
-function viewReview(){
-  const W = S.unit.words;
-  return shell(`<div class="hint">잘 모르겠는 단어를 누르면 다시 읽어 줘요 🔊</div>
-    <div class="grid">${W.map((w, i) => `<button class="wcard" data-act="r-say" data-i="${i}">
-      <span class="no">${w.no}</span>${S.rc[i] ? `<span class="badge">🔊${S.rc[i]}</span>` : ''}
-      <span class="en w">${esc(w.word)}</span><span class="m">${esc(w.meaning)}</span></button>`).join('')}</div>`);
+const WORD_DIFFICULTIES = [['pronunciation', '발음', '발음이 어려운 단어'], ['meaning', '뜻', '뜻이 헷갈리는 단어']];
+function viewReview(onlyDifficult = false){
+  const W = S.unit.words, ids = range(W.length);
+  const cards = indices => `<div class="grid">${indices.map(i => {
+    const w = W[i], marks = S.difficult[wordKey(w)];
+    return `<div class="review-card"><button class="wcard" data-act="r-say" data-i="${i}">
+      <span class="no">${w.no}</span>
+      <span class="en w">${esc(w.word)}</span><span class="m">${esc(w.meaning)}</span>
+      ${S.rc[i] ? `<span class="review-play-count">🔊${S.rc[i]}</span>` : ''}</button>
+      <div class="word-marks">${WORD_DIFFICULTIES.map(([kind, label]) => {
+        const marked = !!marks?.[kind];
+        return `<button class="word-mark" data-act="word-mark" data-i="${i}" data-kind="${kind}" aria-pressed="${marked}" aria-label="${esc(w.word)} ${label}">${marked ? '☑' : '☐'} ${label}</button>`;
+      }).join('')}</div></div>`;
+  }).join('')}</div>`;
+  if (!onlyDifficult) return shell(`<div class="hint">어려운 발음이나 헷갈리는 뜻을 각각 체크해요. 단어를 누르면 읽어 줘요 🔊</div>${cards(ids)}`);
+
+  const section = (kind, title, matching) => `<section class="difficulty-section" data-difficulty="${kind}">
+    <h2>${title}</h2>${matching.length ? cards(matching) : '<p class="empty">아직 체크한 단어가 없어요.</p>'}</section>`;
+  const legacy = ids.filter(i => S.difficult[wordKey(W[i])] === true);
+  return shell(WORD_DIFFICULTIES.map(([kind, , title]) =>
+    section(kind, title, ids.filter(i => S.difficult[wordKey(W[i])]?.[kind]))).join('')
+    + (legacy.length ? section('unclassified', '이전에 체크한 단어 · 발음이나 뜻을 선택해요', legacy) : ''));
+}
+
+function viewDadWords(){
+  const T = S.dadWords;
+  return shell(`<div class="hint">테스트 1 · 단어 뜻 확인하기<button class="resetchip" data-act="reset-dad-words">🔁 처음부터</button></div>
+    <div class="grid">${T.order.map(i => {
+      const w = S.unit.words[i], revealed = !!T.revealed[i], missed = !!T.misses[i];
+      return `<div class="card dad-card">
+        <button class="btn ghost en word-prompt" data-act="dad-reveal" data-i="${i}" aria-expanded="${revealed}" aria-controls="dad-answer-${i}">${esc(w.word)}</button>
+        <div id="dad-answer-${i}" ${revealed ? '' : 'hidden'}>
+          ${revealed ? `<div class="meaning">${esc(w.meaning)}</div>
+          <button class="btn coral" data-act="dad-wrong" data-i="${i}" ${missed ? 'disabled' : ''}>${missed ? '✓ 오답' : '오답'}</button>` : ''}
+        </div></div>`;
+    }).join('')}</div>`);
 }
 
 function progress(done, total, left, right){
@@ -1527,8 +1639,8 @@ function viewT2(){
   return shell(title + body) + sheet;
 }
 
-function viewMiss(){
-  const W = S.unit.words, m = S.miss || {};
+function viewMiss(withDad = false){
+  const W = S.unit.words, m = withDad ? {dadWords:S.dadWords?.misses, dadMatch:S.dadMatch?.misses} : S.miss || {};
   const sec = (k, icon, title, sub) => {
     const ids = Object.keys(m[k] || {}).map(Number).sort((a, b) => (m[k][b] - m[k][a]) || a - b);
     const done = S.done[k], started = !!S[k];
@@ -1540,6 +1652,9 @@ function viewMiss(){
     const old = S.missOld && S.missOld[k] && ids.length ? `<div class="muted" style="font-size:13px;margin:-4px 4px 6px">지난번 공부에서 틀린 단어예요</div>` : '';
     return `<div class="card mcard"><div class="mhead"><span>${icon} ${title}</span><span class="muted" style="font-size:14px">${sub}${ids.length ? ` · ${ids.length}개` : ''}</span></div>${old}${body}</div>`;
   };
+  if (withDad) return shell(`<div class="hint">아빠랑 틀린 단어 모아 보기 📒</div>
+    <div class="miss-grid">${sec('dadWords', '📖', '테스트 1', '단어 뜻 확인하기')}
+    ${sec('dadMatch', '🧩', '테스트 2', '짝 맞추기')}</div>`);
   const total = missCount(), TS = testsOf(S.unit);
   return shell(`<div class="hint">틀린 단어 모아 보기 📒</div>
     ${total ? `<div class="row" style="margin-top:0;margin-bottom:12px"><button class="btn coral" data-act="miss-all">🔊 틀린 단어 전부 들어 보기</button></div>` : ''}
@@ -1581,10 +1696,18 @@ function clearBlock(k, stat, extra){
       ${!left.length ? `<button class="btn big coral" data-act="go" data-to="done">🎉 축하 화면 보기</button>` : ''}</div>
   </div>`;
 }
-function viewT3(){
-  const T = S.t3, W = S.unit.words, N = W.length;
-  if (S.done.t3 && Object.keys(T.matched).length === N){
-    return shell(`<div class="hint">테스트 3 · 뜻과 단어 짝 맞추기<button class="resetchip" data-act="reset-test" data-t="t3">🔁 처음부터</button></div>` + clearBlock('t3', `틀린 횟수 ${S.stats.t3}번`, ''));
+function viewT3(withDad = false){
+  const T = withDad ? S.dadMatch : S.t3, W = S.unit.words, N = W.length;
+  const hint = `<div class="hint">테스트 ${withDad ? 2 : 3} · 뜻과 단어 짝 맞추기<button class="resetchip" data-act="reset-test" data-t="${withDad ? 'dadMatch' : 't3'}">🔁 처음부터</button></div>`;
+  if (withDad && T.done){
+    return shell(hint + `<div class="card clearcard">
+      <h3 class="clear-title">잘했어요~! 🎉</h3>
+      <div class="clear-sub">짝 맞추기 완료 · 틀린 횟수 ${T.wrong}번</div>
+      <div class="row"><button class="btn coral" data-act="go" data-to="dadMiss">📒 오답 보기</button></div>
+    </div>`);
+  }
+  if (!withDad && S.done.t3 && Object.keys(T.matched).length === N){
+    return shell(hint + clearBlock('t3', `틀린 횟수 ${S.stats.t3}번`, ''));
   }
   const fs = N <= 8 ? 20 : N <= 12 ? 18 : N <= 16 ? 16 : N <= 22 ? 15 : 13;
   const pad = N <= 8 ? 16 : N <= 14 ? 12 : N <= 20 ? 9 : 7;
@@ -1598,7 +1721,7 @@ function viewT3(){
     const cls = T.matched[i] ? 'done' : (T.flash && T.flash.r === i) ? 'wrong' : (T.selR === i ? 'sel' : '');
     return `<button class="mi en ${cls}" ${T.matched[i] ? 'disabled' : `data-act="m-r" data-i="${i}"`}>${esc(W[i].word)}</button>`;
   }).join('');
-  return shell(`<div class="hint">테스트 3 · 뜻과 단어 짝 맞추기<button class="resetchip" data-act="reset-test" data-t="t3">🔁 처음부터</button></div>
+  return shell(`${hint}
     ${progress(m, N, '왼쪽 뜻 → 오른쪽 단어', `${m} / ${N}`)}
     <div class="match" style="--fs:${fs}px;--p:${pad}px;--g:${gap}px">
       <div class="col"><div class="colhead">뜻</div>${L}</div>
@@ -2310,6 +2433,10 @@ function render(){
     case 'upload': html = viewUpload(); break;
     case 'listen': html = viewListen(); break;
     case 'review': html = viewReview(); break;
+    case 'difficult': html = viewReview(true); break;
+    case 'dadWords': html = viewDadWords(); break;
+    case 'dadMatch': html = viewT3(true); break;
+    case 'dadMiss': html = viewMiss(true); break;
     case 't1': html = viewT1(); break;
     case 't2': html = viewT2(); break;
     case 't3': html = viewT3(); break;
@@ -2324,7 +2451,7 @@ function render(){
     case 'nedit': html = viewNEdit(); break;
   }
   app.innerHTML = html;
-  if (S.unit && ['listen','review','t1','t2','t3','done','miss'].includes(S.screen)) saveProgress();
+  if (S.unit && ['listen','review','difficult','t1','t2','t3','done','miss','dadWords','dadMatch','dadMiss'].includes(S.screen)) saveProgress();
   if (S.unit && S.unit.news && /^n(listen|words|test)$/.test(S.screen)){ saveNews(); fitCtl(); }
   if (S.gb) placeBubble();
 }
@@ -2336,6 +2463,7 @@ app.addEventListener('click', async e => {
   if (S.gb && !/^n-(gsay|from|gclose|tap)$/.test(act)) S.gb = null;
   switch (act){
     case 'home': stopAll(); stopListen(); S.listening = null; S.gb = null; S.screen = 'home'; S.confirmDel = null; render(); window.scrollTo(0,0); break;
+    case 'open-example': await openExampleUnit(); break;
     case 'new': if (S.kind === 'news'){ stopAll(); S.screen = 'nupload'; render(); window.scrollTo(0, 0); } else newUpload(); break;
     case 'mem-del': memDel(b.dataset.w, b.dataset.h); render(); break;
     case 'mem-more': S.memAll = true; render(); break;
@@ -2413,7 +2541,7 @@ app.addEventListener('click', async e => {
     case 'speed': {
       const k = SPEEDS.findIndex(x => Math.abs(x[0] - S.rate) < 0.01);
       S.rate = SPEEDS[(k + 1) % SPEEDS.length][0]; LS.set('sw_rate', S.rate);
-      render(); if (!(S.screen === 'listen' && S.listen && S.listen.playing) && !(S.screen === 'nlisten' && S.nl && S.nl.playing) && !S.listening) speak('Hello, Seohee!');
+      render();
       break;
     }
     case 'rm-img': URL.revokeObjectURL(S.up.urls[i]); S.up.files.splice(i, 1); S.up.urls.splice(i, 1); render(); break;
@@ -2453,6 +2581,31 @@ app.addEventListener('click', async e => {
       const L = S.listen; stopAll();
       L.i = i; L.k = 0; L.finished = false; runListen(); break;
     }
+    case 'word-mark': {
+      const key = wordKey(S.unit.words[i]), kind = b.dataset.kind;
+      const section = b.closest('[data-difficulty]')?.dataset.difficulty;
+      const marks = {...S.difficult[key]};
+      if (marks[kind]) delete marks[kind];
+      else marks[kind] = true;
+      if (Object.keys(marks).length) S.difficult[key] = marks;
+      else delete S.difficult[key];
+      render();
+      const selector = `[data-act="word-mark"][data-i="${i}"][data-kind="${kind}"]`;
+      const sameList = section ? app.querySelector(`[data-difficulty="${section}"] ${selector}`) : app.querySelector(selector);
+      (sameList || app.querySelector(selector) || app.querySelector('[data-to="difficult"]')).focus({preventScroll:true});
+      break;
+    }
+    case 'dad-reveal':
+      S.dadWords.revealed[i] = true;
+      render();
+      app.querySelector(`[data-act="dad-reveal"][data-i="${i}"]`).focus({preventScroll:true});
+      break;
+    case 'dad-wrong':
+      S.dadWords.misses[i] = 1;
+      render();
+      app.querySelector(`[data-act="dad-reveal"][data-i="${i}"]`).focus({preventScroll:true});
+      break;
+    case 'reset-dad-words': S.dadWords = null; go('dadWords'); break;
     case 'r-say': S.rc[i] = (S.rc[i] || 0) + 1; render(); speak(S.unit.words[i].word, 1); break;
     case 'say': speak(S.unit.words[i].word, 1); break;
     case 't1-yes': t1Answer(true); break;
@@ -2494,9 +2647,9 @@ app.addEventListener('click', async e => {
     case 'voice': {
       const v = enVoices[i]; if (!v) break;
       voice = v; LS.set('sw_voice', voiceId(v)); render();
-      stopSpeech(); speakOnce('Hello, Seohee! bathtub, flashlight, believe.'); break;
+      stopSpeech(); speakOnce('bathtub, flashlight, believe.'); break;
     }
-    case 'voice-auto': LS.set('sw_voice', ''); loadVoices(); render(); stopSpeech(); speakOnce('Hello, Seohee!'); break;
+    case 'voice-auto': LS.set('sw_voice', ''); loadVoices(); render(); stopSpeech(); speakOnce('bathtub, flashlight, believe.'); break;
     case 'mic-test': {
       if (S.listening){ stopListen(); break; }
       const lang = b.dataset.lang; S.listening = 'test'; S.micTest = '듣고 있어요…'; render();
@@ -2524,7 +2677,7 @@ app.addEventListener('click', async e => {
     case 't1-again': t1Retry(); break;
     case 't1-skip': if (!S.listening){ S.t1.heard = null; t1Answer(false); } break;
     case 't2-skip': if (!S.listening && !S.judging && S.t2.active != null){ stopSpeech(); beep(false); react(false); addMiss('t2', S.t2.active); S.t2.heard = null; S.t2.revealed = true; S.t2.result = 'bad'; render(); } break;
-    case 'reset-test': { const k = b.dataset.t; stopAll(); S[k] = null; S.done[k] = false; if (S.miss) S.miss[k] = {}; go(k); break; }
+    case 'reset-test': { const k = b.dataset.t; if (k === 'dadMatch'){ S.dadMatch = null; go(k); break; } stopAll(); S[k] = null; S.done[k] = false; if (S.miss) S.miss[k] = {}; go(k); break; }
     case 'm-l': t3Pick('l', i); break;
     case 'm-r': t3Pick('r', i); break;
     case 'restart': startUnit(S.unit, true); break;
