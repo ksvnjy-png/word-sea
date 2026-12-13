@@ -116,6 +116,7 @@ h2.sec{font-size:22px;margin:28px 4px 10px;font-weight:400}
 }
 .review-card{position:relative;display:grid}
 .review-card .wcard{padding-top:45px}
+.review-example{font-size:13px;line-height:1.4;color:var(--teal-d);overflow-wrap:anywhere}
 .review-play-count{font-size:12px;line-height:1.3;background:var(--aqua);color:var(--teal-d);border-radius:999px;padding:2px 7px}
 .word-marks{position:absolute;right:4px;top:2px;display:flex;gap:12px}
 .word-mark{min-width:48px;min-height:44px;padding:0 4px;border:0;border-radius:12px;background:transparent;color:var(--sub);font-size:13px;cursor:pointer;white-space:nowrap}
@@ -930,7 +931,7 @@ function loadUnits(){
 async function persistUnit(u){
   const item = isNews(u)
     ? {id:u.id, type:'news', name:u.name, cat:'', text:u.text, gloss:u.gloss || [], names:u.names || [], createdAt:u.createdAt}
-    : {id:u.id, name:u.name, cat:catNorm(u.cat), words:u.words.map(w => ({no:w.no, word:w.word, meaning:w.meaning, alts:w.alts || '', okHeard:w.okHeard || ''})), createdAt:u.createdAt};
+    : {id:u.id, name:u.name, cat:catNorm(u.cat), words:u.words.map(w => ({no:w.no, word:w.word, meaning:w.meaning, alts:w.alts || '', example:w.example || '', okHeard:w.okHeard || ''})), createdAt:u.createdAt};
   const list = LS.get('sw_units', []).filter(x => x.id !== u.id);
   list.unshift(item); LS.set('sw_units', list);
   S.units = [item].concat(S.units.filter(x => x.id !== u.id));
@@ -945,14 +946,14 @@ function parsePaste(text){
     if (/^\s*(#|단원\s*[:：]|분류\s*[:：])/.test(line)) return;
     let s = line.trim().replace(/^\d+\s*[.)\-:]?\s*/, '').trim();
     if (!s) return;
-    let w, m, al = '';
-    const bar = s.indexOf(' | ');
-    if (bar > 0){ al = s.slice(bar + 3).trim(); s = s.slice(0, bar).trim(); }
+    let w, m;
+    const [main, al = '', example = ''] = s.split(' | ');
+    s = main.trim();
     const sep = s.match(/\t| [-–=:|] /);
     if (sep){ w = s.slice(0, sep.index); m = s.slice(sep.index + sep[0].length); }
     else { const k = s.search(/[가-힣(~]/); if (k > 0){ w = s.slice(0, k); m = s.slice(k); } }
     w = (w || '').replace(/\b(n|v|adj|adv|prep|conj|pron)\.\s*/gi, '').trim(); m = (m || '').trim();
-    if (w && m) out.push({no:out.length + 1, word:w, meaning:m, alts:al});
+    if (w && m) out.push({no:out.length + 1, word:w, meaning:m, alts:al.trim(), example:example.trim()});
   });
   return out;
 }
@@ -969,10 +970,12 @@ const PROMPT = [
   '- 순서: 사진 순서 → 표가 나오는 순서(위에서 아래) → 표 안의 번호 순서 그대로 나열합니다. table 필드에 몇 번째 표인지(1, 2, ...) 적습니다.',
   '- 사진이 여러 장이고 같은 표가 겹쳐 찍혔다면, 영어 단어가 완전히 같은 항목만 한 번 넣습니다.',
   '- alts: 초등학생이 이 단어 뜻을 말할 때 쓸 만한 비슷한 말·쉬운 말·활용형을 쉼표로 3~6개 (예: flashlight → "랜턴, 전등, 플래시"). 뜻이 다른 말은 넣지 마세요.',
+  '- example: 교재의 한국어 뜻(meaning)에 맞는 초등학생용 암기 표현과 한국어 풀이를 "영어 표현 · 한국어 풀이" 형태로 넣으세요. 보통 영어 2~3단어로, 암기 표현에서는 a, an, the를 빼세요. 자연스러운 짧은 표현이 없을 때만 아주 짧은 예문을 쓰세요.',
+  '- example은 단어의 일반적인 뜻이나 alts가 아닌 교재 뜻을 기준으로 만드세요. fair가 "박람회"라면 "gift fair · 선물 박람회", "공정한"이라면 "fair rule · 공정한 규칙". 서로 다른 뜻이 여럿이면 뜻마다 하나씩 순서대로 만들고 세미콜론으로 구분하세요. 뜻이 없으면 빈 문자열을 넣으세요.',
   '- category: 사진 맨 위에 "Benchmark Reading"이 보이면 "Benchmark Reading", "Write It! Book"(Write It)이 보이면 "Write It", 둘 다 안 보이면 "".',
   '- title: 단원 제목이 보이면 그대로 (예: "Unit 10. Hurricane Diary"), 없으면 빈 문자열.',
   '다른 말 없이 JSON 하나만 출력하세요. 형식 예시:',
-  '{"title":"Unit 1. Example","words":[{"no":1,"word":"bathtub","meaning":"욕조","alts":"목욕통, 욕탕"},{"no":2,"word":"fix","meaning":"고치다, 수리하다","alts":"고쳐요, 수리, 수선하다"}]}'
+  '{"title":"Unit 1. Example","words":[{"no":1,"word":"bathtub","meaning":"욕조","example":"clean bathtub · 깨끗한 욕조","alts":"목욕통, 욕탕"},{"no":2,"word":"fix","meaning":"고치다, 수리하다","example":"fix bike · 자전거를 고치다","alts":"고쳐요, 수리, 수선하다"}]}'
 ].join('\n');
 function errMsg(e){
   const c = e && e.code;
@@ -992,16 +995,17 @@ async function extract(){
     const imgs = await Promise.all(up.files.slice(0, 5).map(fileToJpegB64));
     const content = imgs.map(d => ({type:'image', source:{type:'base64', media_type:'image/jpeg', data:d}}));
     content.push({type:'text', text:PROMPT});
-    const res = parseJSON(await callClaude(EXTRACT_MODEL, content, 4000, ctl.signal));
+    const res = parseJSON(await callClaude(EXTRACT_MODEL, content, 6000, ctl.signal));
     const arr = Array.isArray(res) ? res : (res && Array.isArray(res.words) ? res.words : []);
     let words = arr.map((w, i) => ({
       no: Number(w && w.no) || i + 1,
       word: String((w && w.word) || '').trim(),
       meaning: String((w && w.meaning) || '').replace(/\s+/g, ' ').trim(),
-      alts: String((w && (Array.isArray(w.alts) ? w.alts.join(', ') : w.alts)) || '').trim()
+      alts: String((w && (Array.isArray(w.alts) ? w.alts.join(', ') : w.alts)) || '').trim(),
+      example: String(w?.example || '').trim()
     })).filter(w => w.word);
     const seen = new Set();
-    words = words.filter(w => { const k = w.word.toLowerCase().replace(/\s+/g, ' '); if (seen.has(k)) return false; seen.add(k); return true; })
+    words = words.filter(w => { const k = JSON.stringify([w.word.toLowerCase().replace(/\s+/g, ' '), w.meaning]); if (seen.has(k)) return false; seen.add(k); return true; })
       .map((w, i) => Object.assign(w, {no: i + 1}));
     if (!words.length) up.err = '단어를 찾지 못했어요. 표가 잘 보이게 다시 찍어 주세요.';
     else {
@@ -1049,7 +1053,7 @@ function saveProgress(){
 function startUnit(u, fresh){
   if (isNews(u)){ startNews(u, fresh); return; }
   stopAll();
-  S.unit = {id:u.id, name:u.name, cat:catNorm(u.cat), words:u.words.map((w, i) => ({no: w.no || i + 1, word: w.word, meaning: w.meaning, alts: w.alts || '', okHeard: w.okHeard || ''}))};
+  S.unit = {id:u.id, name:u.name, cat:catNorm(u.cat), words:u.words.map((w, i) => ({no: w.no || i + 1, word: w.word, meaning: w.meaning, alts: w.alts || '', example:w.example || '', okHeard: w.okHeard || ''}))};
   S.stats = {t1:0, t2:0, t3:0}; S.done = {}; S.rc = {};
   S.listen = {i:0, k:0, playing:false, finished:false};
   S.t1 = S.t2 = S.t3 = null; S.miss = {t1:{}, t2:{}, t3:{}}; S.missOld = {};
@@ -1096,7 +1100,7 @@ function go(screen){
 function newUpload(edit){
   S.up = {files:[], urls:[], busy:false, err:'', words:null, title:'', editId:null, createdAt:null};
   if (edit){
-    S.up.words = edit.words.map(w => ({no:w.no, word:w.word, meaning:w.meaning, alts:w.alts || '', okHeard:w.okHeard || ''}));
+    S.up.words = edit.words.map(w => ({no:w.no, word:w.word, meaning:w.meaning, alts:w.alts || '', example:w.example || '', okHeard:w.okHeard || ''}));
     S.up.title = edit.name; S.up.cat = catNorm(edit.cat); S.up.editId = edit.id; S.up.createdAt = edit.createdAt;
   }
   stopAll(); S.screen = 'upload'; render(); window.scrollTo(0, 0);
@@ -1176,9 +1180,9 @@ function learn(idx, field, text){
   set.add(text); w[field] = Array.from(set).join(', ');
   const list = LS.get('sw_units', []);
   const u = list.find(x => x.id === S.unit.id);
-  if (u && u.words){ const uw = u.words.find(x => x.word === w.word); if (uw){ uw[field] = w[field]; LS.set('sw_units', list); } }
+  if (u && u.words){ const uw = u.words.find(x => wordKey(x) === wordKey(w)); if (uw){ uw[field] = w[field]; LS.set('sw_units', list); } }
   const su = S.units.find(x => x.id === S.unit.id);
-  if (su && su.words){ const sw = su.words.find(x => x.word === w.word); if (sw) sw[field] = w[field]; }
+  if (su && su.words){ const sw = su.words.find(x => wordKey(x) === wordKey(w)); if (sw) sw[field] = w[field]; }
 }
 function t1Override(){
   const T = S.t1, idx = T.queue[T.pos];
@@ -1468,7 +1472,8 @@ function viewUpload(){
       <input class="inp en" data-i="${i}" data-f="word" value="${esc(w.word)}" placeholder="영어 단어" autocapitalize="off" autocomplete="off" spellcheck="false">
       <input class="inp" data-i="${i}" data-f="meaning" value="${esc(w.meaning)}" placeholder="뜻">
       <button class="x" data-act="rm-row" data-i="${i}" aria-label="지우기">✕</button>
-      <input class="inp alts" data-i="${i}" data-f="alts" value="${esc(w.alts || '')}" placeholder="비슷한 말도 정답 (쉼표로 구분, 예: 랜턴, 전등)"></div>`).join('')}</div>
+      <input class="inp alts" data-i="${i}" data-f="alts" value="${esc(w.alts || '')}" placeholder="비슷한 말도 정답 (쉼표로 구분, 예: 랜턴, 전등)">
+      <input class="inp alts" data-i="${i}" data-f="example" value="${esc(w.example || '')}" aria-label="암기 표현" placeholder="암기 표현 (예: gift fair · 선물 박람회)"></div>`).join('')}</div>
     <div class="row" style="justify-content:flex-start"><button class="btn small ghost" data-act="add-row" style="flex:none">+ 단어 추가</button></div>
     <div class="row"><button class="btn big coral full" data-act="save">💾 저장하고 공부 시작</button></div>
     ${up.editId ? '' : `<div class="row"><button class="btn small ghost" data-act="re-photo" style="flex:none">📷 사진 다시 고르기</button></div>`}
@@ -1539,6 +1544,8 @@ function viewReview(onlyDifficult = false){
     return `<div class="review-card"><button class="wcard" data-act="r-say" data-i="${i}">
       <span class="no">${w.no}</span>
       <span class="en w">${esc(w.word)}</span><span class="m">${esc(w.meaning)}</span>
+      ${!onlyDifficult && w.example ? w.example.split(';').map(x => x.trim()).filter(Boolean)
+        .map(x => `<span class="review-example">${esc(x)}</span>`).join('') : ''}
       ${S.rc[i] ? `<span class="review-play-count">🔊${S.rc[i]}</span>` : ''}</button>
       <div class="word-marks">${WORD_DIFFICULTIES.map(([kind, label]) => {
         const marked = !!marks?.[kind];
@@ -2367,7 +2374,7 @@ function qrImg(text, cell){
 function buildAllLink(){
   const multi = S.units.map(u => isNews(u)
     ? {k:'news', t:u.name, at:u.createdAt, x:u.text, g:u.gloss || [], n:u.names || []}
-    : {t:u.name, c:catNorm(u.cat), at:u.createdAt, w:u.words.map(w => [w.word, w.meaning, w.alts || ''])});
+    : {t:u.name, c:catNorm(u.cat), at:u.createdAt, w:u.words.map(w => [w.word, w.meaning, w.alts || '', w.example || ''])});
   return appUrl() + '#import=' + LZString.compressToEncodedURIComponent(JSON.stringify({multi}));
 }
 function viewShare(){
@@ -2569,8 +2576,8 @@ app.addEventListener('click', async e => {
       { const ins = app.querySelectorAll('input[data-f="word"]'); const last = ins[ins.length - 1]; if (last) last.focus(); } break;
     case 'rm-row': S.up.words.splice(i, 1); render(); break;
     case 'save': {
-      const words = S.up.words.map(w => ({word:String(w.word).trim(), meaning:String(w.meaning).trim(), alts:String(w.alts || '').trim(), okHeard:String(w.okHeard || '')}))
-        .filter(w => w.word && w.meaning).map((w, k) => ({no:k + 1, word:w.word, meaning:w.meaning, alts:w.alts, okHeard:w.okHeard}));
+      const words = S.up.words.map(w => ({word:String(w.word).trim(), meaning:String(w.meaning).trim(), alts:String(w.alts || '').trim(), example:String(w.example || '').trim(), okHeard:String(w.okHeard || '')}))
+        .filter(w => w.word && w.meaning).map((w, k) => ({no:k + 1, word:w.word, meaning:w.meaning, alts:w.alts, example:w.example, okHeard:w.okHeard}));
       if (!words.length){ toast('단어와 뜻을 넣어 주세요', 'bad', 1400); break; }
       const empty = S.up.words.filter(w => (String(w.word).trim() && !String(w.meaning).trim()) || (!String(w.word).trim() && String(w.meaning).trim())).length;
       if (empty){ toast('뜻이나 단어가 빈 줄이 있어요', 'bad', 1500); break; }
@@ -2779,7 +2786,7 @@ function saveNewsImported(d, quiet){
 }
 function saveImported(d, quiet){
     if (d && d.k === 'news') return saveNewsImported(d, quiet);
-    const words = (d.w || []).map((x, i) => ({no:i + 1, word:String(x[0] || '').trim(), meaning:String(x[1] || '').trim(), alts:String(x[2] || '').trim(), okHeard:''}))
+    const words = (d.w || []).map((x, i) => ({no:i + 1, word:String(x[0] || '').trim(), meaning:String(x[1] || '').trim(), alts:String(x[2] || '').trim(), example:String(x[3] || '').trim(), okHeard:''}))
       .filter(x => x.word && x.meaning);
     if (!words.length) throw 0;
     const name = String(d.t || '').trim() || ('단원 ' + new Date().toLocaleDateString('ko-KR'));
@@ -2808,7 +2815,7 @@ async function importFromClipboard(){
   const ws = parsePaste(txt);
   if (!ws.length){ toast('복사한 내용에서 단어를 찾지 못했어요', 'bad', 2200); return; }
   const tm = txt.match(/^\s*(?:#|단원\s*[:：])\s*(.+)$/m), cm = txt.match(/^\s*분류\s*[:：]\s*(.+)$/m);
-  saveImported({t: tm ? tm[1].trim() : '', c: cm ? cm[1] : '', w: ws.map(x => [x.word, x.meaning, x.alts || ''])});
+  saveImported({t: tm ? tm[1].trim() : '', c: cm ? cm[1] : '', w: ws.map(x => [x.word, x.meaning, x.alts || '', x.example || ''])});
 }
 async function autoClipImport(){
   try{
