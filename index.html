@@ -315,6 +315,8 @@ button.li:active{transform:scale(.98)}
 .mrow{display:grid;grid-template-columns:1fr 1.1fr auto auto;gap:8px;align-items:center;width:100%;border:0;background:var(--bad-bg);border-radius:12px;padding:10px 12px;margin-bottom:6px;cursor:pointer;text-align:left;font-family:inherit;color:inherit}
 .mrow .w{font-size:18px;color:var(--bad-d)}
 .mrow .m{font-size:15px;color:var(--sub)}
+.mrow .m.is-concealed{visibility:hidden}
+.miss-meaning-toggle{margin-bottom:8px}
 .mrow .cnt{font-size:13px;background:#fff;border-radius:999px;padding:2px 8px;color:var(--bad-d)}
 .mempty{color:var(--ok-d);background:var(--ok-bg);border-radius:12px;padding:12px;text-align:center;font-size:16px;margin-bottom:4px}
 .btn.okghost{background:#fff;color:var(--ok-d);box-shadow:inset 0 0 0 2px #bfe8cf,0 3px 0 #bfe8cf}
@@ -1085,6 +1087,7 @@ function go(screen){
   if (screen === 't3' && !S.t3) initT3();
   if (screen === 'dadWords' && !S.dadWords) S.dadWords = newDadWords();
   if (screen === 'dadMatch' && !S.dadMatch) S.dadMatch = newMatch();
+  if (screen === 'dadMiss') S.hideDadMeanings = false;
   if (screen === 'listen' && S.listen && S.listen.finished) S.listen = {i:0, k:0, playing:false, finished:false};
   S.screen = screen; render(); window.scrollTo(0, 0);
 }
@@ -1644,13 +1647,16 @@ function viewMiss(withDad = false){
   const sec = (k, icon, title, sub) => {
     const ids = Object.keys(m[k] || {}).map(Number).sort((a, b) => (m[k][b] - m[k][a]) || a - b);
     const done = S.done[k], started = !!S[k];
+    const canHide = k === 'dadWords' && ids.length > 0;
+    const concealed = canHide && S.hideDadMeanings;
+    const toggle = canHide ? `<button class="btn small ghost miss-meaning-toggle" data-act="toggle-dad-meanings">${concealed ? '뜻 보기' : '뜻 가리기'}</button>` : '';
     const body = ids.length
       ? ids.map(j => `<button class="mrow" data-act="miss-say" data-i="${j}">
-          <span class="en w">${esc(W[j].word)}</span><span class="m">${esc(W[j].meaning)}</span>
+          <span class="en w">${esc(W[j].word)}</span><span class="m${concealed ? ' is-concealed' : ''}">${esc(W[j].meaning)}</span>
           <span class="cnt">${m[k][j]}번</span><span class="spk">🔊</span></button>`).join('')
       : `<div class="mempty">${started || done ? '틀린 단어가 없어요 👏' : '아직 안 했어요'}</div>`;
     const old = S.missOld && S.missOld[k] && ids.length ? `<div class="muted" style="font-size:13px;margin:-4px 4px 6px">지난번 공부에서 틀린 단어예요</div>` : '';
-    return `<div class="card mcard"><div class="mhead"><span>${icon} ${title}</span><span class="muted" style="font-size:14px">${sub}${ids.length ? ` · ${ids.length}개` : ''}</span></div>${old}${body}</div>`;
+    return `<div class="card mcard"><div class="mhead"><span>${icon} ${title}</span><span class="muted" style="font-size:14px">${sub}${ids.length ? ` · ${ids.length}개` : ''}</span></div>${old}${toggle}${body}</div>`;
   };
   if (withDad) return shell(`<div class="hint">아빠랑 틀린 단어 모아 보기 📒</div>
     <div class="miss-grid">${sec('dadWords', '📖', '테스트 1', '단어 뜻 확인하기')}
@@ -2665,6 +2671,11 @@ app.addEventListener('click', async e => {
     case 't2-close-bg': if (e.target === b && !S.listening && !S.judging && !S.t2.result){ S.t2.active = null; S.t2.revealed = false; render(); } break;
     case 't2-yes': t2Answer(true); break;
     case 't2-learn': undoMiss('t2', S.t2.active); learn(S.t2.active, 'alts', S.t2.heard); t2Answer(true); break;
+    case 'toggle-dad-meanings':
+      S.hideDadMeanings = !S.hideDadMeanings;
+      render();
+      app.querySelector('[data-act="toggle-dad-meanings"]').focus({preventScroll:true});
+      break;
     case 'miss-say': speak(S.unit.words[i].word, 1); break;
     case 'miss-all': {
       const ids = Array.from(new Set(['t1','t2','t3'].flatMap(k => Object.keys((S.miss || {})[k] || {}).map(Number))));
