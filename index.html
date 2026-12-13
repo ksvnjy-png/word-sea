@@ -907,6 +907,18 @@ function memMigrate(list){
   LS.set('sw_memv', 1);
 }
 
+const EXAMPLE_UNIT_ID = 'sample-word-practice';
+const EXAMPLE_WORDS = [
+  ['apple', '사과', 'red apple · 빨간 사과'],
+  ['pencil', '연필', 'sharp pencil · 뾰족한 연필'],
+  ['window', '창문', 'open window · 열린 창문'],
+  ['rabbit', '토끼', 'white rabbit · 흰 토끼'],
+  ['garden', '정원', 'flower garden · 꽃 정원'],
+  ['cloud', '구름', 'white cloud · 흰 구름'],
+  ['umbrella', '우산', 'yellow umbrella · 노란 우산'],
+  ['butterfly', '나비', 'blue butterfly · 파란 나비']
+];
+
 /* ---------- storage ---------- */
 function loadUnits(){
   let list = LS.get('sw_units', null);
@@ -924,6 +936,16 @@ function loadUnits(){
     }
     LS.set('sw_seedv', 2);
   }
+  const sample = list.find(u => u?.id === EXAMPLE_UNIT_ID);
+  let addedExample = false;
+  for (const w of sample?.words || []){
+    if (w.example !== undefined) continue;
+    const pair = EXAMPLE_WORDS.find(([word, meaning]) => word === w.word && meaning === w.meaning);
+    if (!pair) continue;
+    w.example = pair[2];
+    addedExample = true;
+  }
+  if (addedExample) LS.set('sw_units', list);
   memMigrate(list);
   S.units = list.filter(u => u && (isNews(u) ? String(u.text || '').trim() : (Array.isArray(u.words) && u.words.length))).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   S.unitsLoading = false; render();
@@ -1339,16 +1361,11 @@ function unitStatus(u){
   if (!doneAt && !TS.some(k => d[k]) && !(pr && (pr.t1 || pr.t2 || pr.t3))) return '';
   return `<div class="ustat">${doneAt ? `<span class="gold">🏅 학습 완료 · ${fmtDate(doneAt)}</span>` : ''}${doneAt && !TS.some(k => d[k]) ? '' : TS.map(k => chip(k, TNAME[k].replace(' ', ''))).join('')}</div>`;
 }
-const EXAMPLE_UNIT_ID = 'sample-word-practice';
 async function openExampleUnit(){
   let unit = S.units.find(u => u.id === EXAMPLE_UNIT_ID);
   if (!unit){
-    const pairs = [
-      ['apple', '사과'], ['pencil', '연필'], ['window', '창문'], ['rabbit', '토끼'],
-      ['garden', '정원'], ['cloud', '구름'], ['umbrella', '우산'], ['butterfly', '나비']
-    ];
     unit = {id:EXAMPLE_UNIT_ID, name:'예시 과제 · 영어 단어 8개', cat:'', createdAt:Date.now(),
-      words:pairs.map(([word, meaning], i) => ({no:i + 1, word, meaning}))};
+      words:EXAMPLE_WORDS.map(([word, meaning, example], i) => ({no:i + 1, word, meaning, example}))};
     await persistUnit(unit);
   }
   startUnit(unit);
